@@ -39,6 +39,14 @@ class Database:
         await asyncio.to_thread(self._connection.execute, query, parameters)
         await asyncio.to_thread(self._connection.commit)
 
+    async def executemany(
+        self, query: str, parameters: Sequence[Sequence[Any]] = ()
+    ) -> None:
+        await asyncio.to_thread(
+            self._connection.executemany, query, parameters
+        )
+        await asyncio.to_thread(self._connection.commit)
+
     async def fetchone(
         self, query: str, parameters: Sequence[Any] = ()
     ) -> dict[str, Any] | None:

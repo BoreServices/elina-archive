@@ -65,5 +65,9 @@ class Elina(commands.Bot):
                 await context.send_command_help(context.command)
             return
 
+        if isinstance(exception, commands.CommandError):
+            await context.warn(str(exception))
+            return
+
         logger.opt(exception=exception).error("command failed")
         await context.deny("Something went wrong.")
