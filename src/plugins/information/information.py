@@ -156,6 +156,58 @@ class Information(commands.Cog):
             allowed_mentions=rum.AllowedMentions.none(),
         )
 
+    @commands.command(name="serverinfo")
+    async def serverinfo(self, context: ElinaContext) -> None:
+        guild = context.guild
+        online = sum(
+            1 for member in guild.members if member.status is not rum.Status.offline
+        )
+        offline = len(guild.members) - online
+        roles = [role for role in reversed(guild.roles) if role != guild.default_role]
+        listed = ", ".join(role.mention for role in roles[:5])
+        remaining = f" (+{len(roles) - 5})" if len(roles) > 5 else ""
+
+        header = [ui.TextDisplay(f"## {guild.name}")]
+        if guild.description:
+            header.append(ui.TextDisplay(f"> {guild.description}"))
+
+        icon = guild.icon or self.bot.user.display_avatar
+
+        block = ui.Container(
+            ui.Section(
+                *header,
+                accessory=ui.Thumbnail(icon.url),
+            ),
+            ui.Separator(spacing=rum.SeparatorSpacingSize.small),
+            ui.TextDisplay(
+                f"ServerID: `{guild.id}`\n"
+                f"Created: {guild.created_at.strftime('%A, %B %-d, %Y %-I:%M:%S %p')}"
+            ),
+            ui.Separator(spacing=rum.SeparatorSpacingSize.small),
+            ui.TextDisplay(
+                f"**General Information**\n"
+                f"Owner: {guild.owner.display_name if guild.owner else 'Unknown'}\n"
+                f"Verification: {guild.verification_level.name.title()}\n"
+                f"Boosts: `{guild.premium_subscription_count}` (Level {guild.premium_tier})"
+            ),
+            ui.Separator(spacing=rum.SeparatorSpacingSize.small),
+            ui.TextDisplay(
+                f"**Statistics**\n"
+                f"Members: `{guild.member_count:,}` ( `{online:,}` Online and `{offline:,}` Offline)\n"
+                f"Text Channels: `{len(guild.text_channels)}`\n"
+                f"Voice Channels: `{len(guild.voice_channels)}`"
+            ),
+            ui.Separator(spacing=rum.SeparatorSpacingSize.small),
+            ui.TextDisplay(f"**Roles ({len(roles)})**\n{listed}{remaining}"),
+            colour=ACCENT_COLOUR,
+        )
+
+        await context.reply(
+            view=ui.DesignerView(block, timeout=None, store=False),
+            mention_author=False,
+            allowed_mentions=rum.AllowedMentions.none(),
+        )
+
     @commands.command(name="botinfo", aliases=["bi", "about"])
     async def botinfo(self, context: ElinaContext) -> None:
         guilds = len(self.bot.guilds)
