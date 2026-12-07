@@ -3,6 +3,7 @@ from collections.abc import Sequence
 import rum
 from rum.ext import commands
 
+from src.core.ui.command_help import GroupHelpView, command_help_text
 from src.core.ui.embed import card
 from src.core.ui.paginator import Paginator
 
@@ -31,6 +32,20 @@ class ElinaContext(commands.Context):
     async def show(self, view: rum.ui.DesignerView) -> None:
         await self.reply(
             view=view,
+            mention_author=False,
+            allowed_mentions=rum.AllowedMentions.none(),
+        )
+
+    async def send_command_help(self, command: commands.Command) -> None:
+        await self.show(card(command_help_text(self.clean_prefix, command)))
+
+    async def send_group_help(self, group: commands.Group) -> None:
+        if not group.commands:
+            await self.send_command_help(group)
+            return
+
+        await self.reply(
+            view=GroupHelpView(self.clean_prefix, group),
             mention_author=False,
             allowed_mentions=rum.AllowedMentions.none(),
         )

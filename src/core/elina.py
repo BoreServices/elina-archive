@@ -58,5 +58,12 @@ class Elina(commands.Bot):
         if isinstance(exception, commands.CommandNotFound):
             return
 
+        if isinstance(exception, commands.MissingRequiredArgument):
+            if isinstance(context.command, commands.Group):
+                await context.send_group_help(context.command)
+            else:
+                await context.send_command_help(context.command)
+            return
+
         logger.opt(exception=exception).error("command failed")
         await context.deny("Something went wrong.")
