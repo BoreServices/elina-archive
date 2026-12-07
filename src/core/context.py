@@ -1,7 +1,10 @@
+from collections.abc import Sequence
+
 import rum
 from rum.ext import commands
 
 from src.core.ui.embed import card
+from src.core.ui.paginator import Paginator
 
 WARN_EMOJI = "<:bwarn:1568491077042708612>"
 APPROVE_EMOJI = "<:bapprove:1568491069308407838>"
@@ -24,3 +27,10 @@ class ElinaContext(commands.Context):
 
     async def deny(self, message: str) -> None:
         await self._status(DENY_EMOJI, message)
+
+    async def paginate(self, pages: Sequence[str]) -> None:
+        await self.reply(
+            view=Paginator(pages, self.author.id),
+            mention_author=False,
+            allowed_mentions=rum.AllowedMentions.none(),
+        )

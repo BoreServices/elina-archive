@@ -23,9 +23,9 @@ def _items(text: str) -> Iterator[ui.Item]:
             yield ui.TextDisplay(content=stripped)
 
 
+def container(text: str) -> ui.Container:
+    return ui.Container(*_items(text), colour=ACCENT_COLOUR)
+
+
 def card(text: str) -> ui.DesignerView:
-    return ui.DesignerView(
-        ui.Container(*_items(text), colour=ACCENT_COLOUR),
-        timeout=None,
-        store=False,
-    )
+    return ui.DesignerView(container(text), timeout=None, store=False)
