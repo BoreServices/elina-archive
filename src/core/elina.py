@@ -6,8 +6,7 @@ from rum.ext import commands
 
 from src.core.context import ElinaContext
 from src.core.database import Database
-
-PLUGINS_PATH = Path(__file__).resolve().parent.parent / "plugins"
+from src.core.ui.help import Help
 
 
 class Elina(commands.Bot):
@@ -23,7 +22,9 @@ class Elina(commands.Bot):
     async def login(self, token: str) -> None:
         await self.database.connect()
         await self.load_plugins()
+        self.add_cog(Help(self))
         await super().login(token)
+        logger.info(f"Logged in as {self.user}")
 
 
     async def close(self) -> None:
@@ -31,12 +32,14 @@ class Elina(commands.Bot):
         await self.database.close()
 
     async def load_plugins(self) -> None:
+        PLUGINS_PATH = Path(__file__).resolve().parent.parent / "plugins"
         if not PLUGINS_PATH.exists():
             return
 
         for plugin in sorted(PLUGINS_PATH.iterdir()):
             if plugin.is_dir() and plugin.name.isidentifier():
                 await self.load_extension(f"src.plugins.{plugin.name}.{plugin.name}")
+                logger.info(f"Loaded extension {plugin.name}")
 
     async def on_command_error(
         self, context: ElinaContext, exception: commands.CommandError
