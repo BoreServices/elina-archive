@@ -162,7 +162,7 @@ class Information(commands.Cog):
         online = sum(
             1 for member in guild.members if member.status is not rum.Status.offline
         )
-        offline = len(guild.members) - online
+        offline = guild.member_count - online
         roles = [role for role in reversed(guild.roles) if role != guild.default_role]
         listed = ", ".join(role.mention for role in roles[:5])
         remaining = f" (+{len(roles) - 5})" if len(roles) > 5 else ""
