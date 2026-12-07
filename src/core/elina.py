@@ -1,3 +1,4 @@
+import tomllib
 from pathlib import Path
 
 import rum
@@ -7,6 +8,9 @@ from rum.ext import commands
 from src.core.context import ElinaContext
 from src.core.database import Database
 from src.core.ui.help import Help
+
+PYPROJECT_PATH = Path(__file__).resolve().parents[2] / "pyproject.toml"
+VERSION = tomllib.loads(PYPROJECT_PATH.read_text())["project"]["version"]
 
 
 class Elina(commands.Bot):
@@ -38,7 +42,7 @@ class Elina(commands.Bot):
 
         for plugin in sorted(PLUGINS_PATH.iterdir()):
             if plugin.is_dir() and plugin.name.isidentifier():
-                await self.load_extension(f"src.plugins.{plugin.name}.{plugin.name}")
+                self.load_extension(f"src.plugins.{plugin.name}.{plugin.name}")
                 logger.info(f"Loaded extension {plugin.name}")
 
     async def on_command_error(
