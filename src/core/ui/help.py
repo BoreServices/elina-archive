@@ -6,7 +6,10 @@ from src.core.context import ElinaContext
 from src.core.ui.embed import ACCENT_COLOUR
 
 TITLE = "bore."
-VERSION = "elina (canary)"
+TAGLINE = (
+    "> manage your server with ease\n"
+    "> join the rest of us @ the [support](https://discord.gg/zqPJhZ3fy)"
+)
 PLACEHOLDER = "Make a selection"
 OVERVIEW = "overview"
 MAX_MODULES = 25
@@ -72,10 +75,7 @@ def _header(bot: commands.Bot, module: commands.Cog | None) -> list[ui.Item]:
         return [
             ui.Section(
                 ui.TextDisplay(f"## {TITLE}"),
-                ui.TextDisplay(
-                    f"Select a module below to view its commands.\n"
-                    f"Running **{VERSION}**",
-                ),
+                ui.TextDisplay(TAGLINE),
                 accessory=thumbnail,
             )
         ]
@@ -105,10 +105,19 @@ class HelpView(ui.DesignerView):
         )
         self.select.callback = self.select_module
 
+        items = _header(bot, module)
+        if module is None:
+            footer = [
+                ui.Separator(),
+                ui.TextDisplay(f"-# {bot.command_prefix}help <command> for more info"),
+            ]
+        else:
+            footer = [ui.Separator()]
+
         super().__init__(
             ui.Container(
-                *_header(bot, module),
-                ui.Separator(),
+                *items,
+                *footer,
                 ui.ActionRow(self.select),
                 colour=ACCENT_COLOUR,
             ),
