@@ -12,14 +12,19 @@ OVERVIEW = "overview"
 MAX_MODULES = 25
 
 
+def _count(module: commands.Cog) -> str:
+    count = len(module.get_commands())
+    return f"{count} command" if count == 1 else f"{count} commands"
+
+
 def _module_options(modules: list[commands.Cog]) -> list[rum.SelectOption]:
     return [
         rum.SelectOption(
             label=module.qualified_name.lower(),
             value=module.qualified_name,
-            description=f"{len(module.get_commands())} commands",
+            description=_count(module),
         )
-        for module in modules[:MAX_MODULES]
+        for module in modules
     ]
 
 
@@ -38,7 +43,16 @@ def _options(bot: commands.Bot, module: commands.Cog | None) -> list[rum.SelectO
             ),
         )
 
-    return options
+    if not options:
+        options.append(
+            rum.SelectOption(
+                label="no modules",
+                value=OVERVIEW,
+                description="No plugins are loaded yet.",
+            )
+        )
+
+    return options[:MAX_MODULES]
 
 
 def _command_names(module: commands.Cog) -> str:
@@ -70,7 +84,7 @@ def _header(bot: commands.Bot, module: commands.Cog | None) -> list[ui.Item]:
     items: list[ui.Item] = [
         ui.Section(
             ui.TextDisplay(f"## {module.qualified_name.lower()}."),
-            ui.TextDisplay(f"the module has {len(module.get_commands())} commands"),
+            ui.TextDisplay(f"the module has {_count(module)}"),
             accessory=thumbnail,
         )
     ]
