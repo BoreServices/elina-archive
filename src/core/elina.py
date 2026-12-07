@@ -14,9 +14,16 @@ VERSION = tomllib.loads(PYPROJECT_PATH.read_text())["project"]["version"]
 
 
 class Elina(commands.Bot):
-    def __init__(self, *, prefix: str, database_path: str, intents: rum.Intents) -> None:
+    def __init__(
+        self,
+        *,
+        prefix: str,
+        database_url: str,
+        database_auth_token: str = "",
+        intents: rum.Intents,
+    ) -> None:
         super().__init__(command_prefix=prefix, intents=intents, help_command=None)
-        self.database = Database(database_path)
+        self.database = Database(database_url, database_auth_token)
 
     async def get_context(
         self, message: rum.Message, *, cls: type[ElinaContext] = ElinaContext

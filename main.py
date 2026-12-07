@@ -14,7 +14,9 @@ def main() -> None:
 
     bot = Elina(
         prefix=os.environ["PREFIX"],
-        database_path=os.environ["DATABASE_PATH"],
+        database_url=os.environ.get("TURSO_DATABASE_URL")
+        or f"file:{os.environ['DATABASE_PATH']}",
+        database_auth_token=os.environ.get("TURSO_AUTH_TOKEN", ""),
         intents=intents,
     )
     bot.run(os.environ["BOT_TOKEN"])

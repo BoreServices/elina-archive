@@ -4,10 +4,10 @@ version = "1.0.0"
 requires-python = ">=3.12"
 dependencies = [
     "rum @ git+https://github.com/breedservices/Rum.git",
-    "aiosqlite>=0.21.0",
     "loguru>=0.7.3",
     "python-dotenv>=1.1.0",
     "psutil>=7.2.2",
+    "libsql>=0.1.8",
 ]
 
 [tool.uv]

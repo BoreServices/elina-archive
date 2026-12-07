@@ -1,44 +1,58 @@
+import asyncio
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
-import aiosqlite
+import libsql
 
 SCHEMA_PATH = Path(__file__).with_name("schema.sql")
 
 
 class Database:
-    def __init__(self, path: str) -> None:
-        self.path = Path(path)
-        self._connection: aiosqlite.Connection
+    def __init__(self, url: str, auth_token: str = "") -> None:
+        self.url = url
+        self.auth_token = auth_token
+        self._connection: libsql.Connection
 
     async def connect(self) -> None:
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        self._connection = await aiosqlite.connect(self.path)
-        self._connection.row_factory = aiosqlite.Row
+        if self.url.startswith("file:"):
+            Path(self.url.removeprefix("file:")).parent.mkdir(
+                parents=True, exist_ok=True
+            )
+
+        self._connection = libsql.connect(
+            self.url,
+            auth_token=self.auth_token,
+            _check_same_thread=False,
+        )
         await self._apply_schema()
 
     async def _apply_schema(self) -> None:
         if not SCHEMA_PATH.exists():
             return
 
-        await self._connection.executescript(SCHEMA_PATH.read_text())
-        await self._connection.commit()
+        await asyncio.to_thread(
+            self._connection.executescript, SCHEMA_PATH.read_text()
+        )
 
     async def execute(self, query: str, parameters: Sequence[Any] = ()) -> None:
-        await self._connection.execute(query, parameters)
-        await self._connection.commit()
+        await asyncio.to_thread(self._connection.execute, query, parameters)
+        await asyncio.to_thread(self._connection.commit)
 
     async def fetchone(
         self, query: str, parameters: Sequence[Any] = ()
-    ) -> aiosqlite.Row | None:
-        rows = await self._connection.execute_fetchall(query, parameters)
+    ) -> dict[str, Any] | None:
+        rows = await self.fetchall(query, parameters)
         return rows[0] if rows else None
 
     async def fetchall(
         self, query: str, parameters: Sequence[Any] = ()
-    ) -> list[aiosqlite.Row]:
-        return await self._connection.execute_fetchall(query, parameters)
+    ) -> list[dict[str, Any]]:
+        cursor = await asyncio.to_thread(
+            self._connection.execute, query, parameters
+        )
+        columns = [column[0] for column in cursor.description or ()]
+        return [dict(zip(columns, row)) for row in cursor.fetchall()]
 
     async def close(self) -> None:
-        await self._connection.close()
+        await asyncio.to_thread(self._connection.close)
