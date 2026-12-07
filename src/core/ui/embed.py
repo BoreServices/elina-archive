@@ -1,7 +1,7 @@
 import re
 from collections.abc import Iterator
 
-from rum import SeparatorSpacingSize, ui
+from rum import MediaGalleryItem, SeparatorSpacingSize, ui
 
 ACCENT_COLOUR = 0x7CCDFD
 
@@ -29,3 +29,12 @@ def container(text: str) -> ui.Container:
 
 def card(text: str) -> ui.DesignerView:
     return ui.DesignerView(container(text), timeout=None, store=False)
+
+
+def media_card(title: str, url: str) -> ui.DesignerView:
+    block = ui.Container(
+        ui.TextDisplay(f"## {title}"),
+        ui.MediaGallery(MediaGalleryItem(url)),
+        colour=ACCENT_COLOUR,
+    )
+    return ui.DesignerView(block, timeout=None, store=False)

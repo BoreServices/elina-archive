@@ -28,6 +28,13 @@ class ElinaContext(commands.Context):
     async def deny(self, message: str) -> None:
         await self._status(DENY_EMOJI, message)
 
+    async def show(self, view: rum.ui.DesignerView) -> None:
+        await self.reply(
+            view=view,
+            mention_author=False,
+            allowed_mentions=rum.AllowedMentions.none(),
+        )
+
     async def paginate(self, pages: Sequence[str]) -> None:
         await self.reply(
             view=Paginator(pages, self.author.id),
