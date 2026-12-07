@@ -1,15 +1,13 @@
-import logging
 from pathlib import Path
 
 import rum
+from loguru import logger
 from rum.ext import commands
 
 from src.core.context import ElinaContext
 from src.core.database import Database
 
 PLUGINS_PATH = Path(__file__).resolve().parent.parent / "plugins"
-
-logger = logging.getLogger(__name__)
 
 
 class Elina(commands.Bot):
@@ -26,6 +24,7 @@ class Elina(commands.Bot):
         await self.database.connect()
         await self.load_plugins()
         await super().login(token)
+
 
     async def close(self) -> None:
         await super().close()
@@ -45,5 +44,5 @@ class Elina(commands.Bot):
         if isinstance(exception, commands.CommandNotFound):
             return
 
-        logger.exception("command failed", exc_info=exception)
+        logger.opt(exception=exception).error("command failed")
         await context.deny("Something went wrong.")

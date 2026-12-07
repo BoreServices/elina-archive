@@ -5,6 +5,7 @@ requires-python = ">=3.12"
 dependencies = [
     "rum @ git+https://github.com/breedservices/Rum.git",
     "aiosqlite>=0.21.0",
+    "loguru>=0.7.3",
     "python-dotenv>=1.1.0",
 ]
 
