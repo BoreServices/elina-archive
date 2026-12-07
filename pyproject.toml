@@ -1,0 +1,12 @@
+[project]
+name = "elina"
+version = "1.0.0+canary"
+requires-python = ">=3.12"
+dependencies = [
+    "rum @ git+https://github.com/breedservices/Rum.git",
+    "aiosqlite>=0.21.0",
+    "python-dotenv>=1.1.0",
+]
+
+[tool.uv]
+package = false

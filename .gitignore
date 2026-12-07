@@ -221,3 +221,10 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Elina runtime data
+src/data/*.db
+src/data/*.db-shm
+src/data/*.db-wal
+
+!.env
