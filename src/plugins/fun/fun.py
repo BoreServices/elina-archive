@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+import ast
 import asyncio
 import hashlib
+import json
+import operator
 import random
 import re
 import string
@@ -16,7 +19,7 @@ from rum import ui
 from rum.ext import commands
 
 from src.core.context import ElinaContext
-from src.core.converters import MemberOrUser
+from src.core.converters import MemberOrUser, TouchableMember
 from src.core.ui.embed import card, container
 
 SCHEMA_PATH = Path(__file__).with_name("schema.sql")
@@ -107,6 +110,35 @@ def uwuify(text: str) -> str:
     text = text.replace("th", "f").replace("TH", "F")
     text = re.sub(r"([!?.])", lambda match: match.group(1) * random.randint(1, 3), text)
     return f"{text} uwu"
+
+
+COUNTING_OPERATORS = {
+    ast.Add: operator.add,
+    ast.Sub: operator.sub,
+    ast.Mult: operator.mul,
+    ast.FloorDiv: operator.floordiv,
+    ast.Mod: operator.mod,
+}
+
+
+def solve_expression(text: str) -> int:
+    """Evaluate a simple integer expression without using eval."""
+    tree = ast.parse(text, mode="eval")
+
+    def evaluate(node: ast.AST) -> int:
+        if (
+            isinstance(node, ast.Constant)
+            and isinstance(node.value, int)
+            and not isinstance(node.value, bool)
+        ):
+            return node.value
+        if isinstance(node, ast.BinOp) and type(node.op) in COUNTING_OPERATORS:
+            return COUNTING_OPERATORS[type(node.op)](
+                evaluate(node.left), evaluate(node.right)
+            )
+        raise ValueError("Unsupported expression")
+
+    return evaluate(tree.body)
 
 
 COUNTRY_NAMES = {
@@ -875,6 +907,198 @@ class Fun(commands.Cog):
         )
         await ctx.approve(f"Your vape flavor has been set to **{flavor}**.")
 
+    # ---------------------------------------------------------------- blunt
+
+    @commands.group(name="blunt", aliases=["joint"], invoke_without_command=True)
+    async def blunt(self, ctx: ElinaContext) -> None:
+        """Smoke a blunt."""
+        await ctx.send_group_help(ctx.command)
+
+    @blunt.command(name="light", aliases=["broll"])
+    @commands.cooldown(1, 5, commands.BucketType.member)
+    @in_guild
+    async def blunt_light(self, ctx: ElinaContext) -> None:
+        """Light the blunt."""
+        await ensure_schema(self.bot)
+        record = await self.bot.database.fetchone(
+            "SELECT user_id, hits, passes FROM fun_blunt WHERE guild_id = ?",
+            (ctx.guild.id,),
+        )
+        if record:
+            user = ctx.guild.get_member(record["user_id"])
+            await ctx.warn(
+                f"A blunt is already held by **{user or record['user_id']}**"
+                f"\n> It has been hit **{record['hits']}** times and "
+                f"passed **{record['passes']}** times"
+            )
+            return
+
+        await self.bot.database.execute(
+            "INSERT INTO fun_blunt (guild_id, user_id) VALUES (?, ?)",
+            (ctx.guild.id, ctx.author.id),
+        )
+        await ctx.approve(
+            f"Lit up a blunt.\n> Use `{ctx.clean_prefix}blunt hit` to smoke it."
+        )
+
+    @blunt.command(name="pass", aliases=["give"], usage="@member")
+    @commands.cooldown(1, 5, commands.BucketType.member)
+    @in_guild
+    async def blunt_pass(self, ctx: ElinaContext, member: rum.Member) -> None:
+        """Pass the blunt to another member."""
+        await ensure_schema(self.bot)
+        record = await self.bot.database.fetchone(
+            "SELECT user_id, passes FROM fun_blunt WHERE guild_id = ?",
+            (ctx.guild.id,),
+        )
+        if not record:
+            await ctx.warn(
+                f"There is no **blunt** to pass\n> Use "
+                f"`{ctx.clean_prefix}blunt light` to roll one up"
+            )
+            return
+
+        if record["user_id"] != ctx.author.id:
+            holder = ctx.guild.get_member(record["user_id"])
+            await ctx.warn(
+                f"You don't have the blunt!\n> Steal it from "
+                f"**{holder or record['user_id']}** first!"
+            )
+            return
+
+        if member.id == ctx.author.id:
+            await ctx.warn("You can't pass the blunt to **yourself**!")
+            return
+
+        await self.bot.database.execute(
+            "UPDATE fun_blunt SET user_id = ?, passes = passes + 1 WHERE guild_id = ?",
+            (member.id, ctx.guild.id),
+        )
+        await ctx.approve(
+            f"The **blunt** has been passed to **{member}**!\n> It has been "
+            f"passed around **{record['passes'] + 1}** times"
+        )
+
+    @blunt.command(name="steal", aliases=["take"])
+    @commands.cooldown(1, 5, commands.BucketType.member)
+    @in_guild
+    async def blunt_steal(self, ctx: ElinaContext) -> None:
+        """Steal the blunt from another member."""
+        await ensure_schema(self.bot)
+        record = await self.bot.database.fetchone(
+            "SELECT user_id FROM fun_blunt WHERE guild_id = ?",
+            (ctx.guild.id,),
+        )
+        if not record:
+            await ctx.warn(
+                f"There is no **blunt** to steal!\n> Use "
+                f"`{ctx.clean_prefix}blunt light` to roll one up!"
+            )
+            return
+
+        if record["user_id"] == ctx.author.id:
+            await ctx.warn(
+                f"You already have the blunt!\n> Use "
+                f"`{ctx.clean_prefix}blunt pass` to pass it to someone else!"
+            )
+            return
+
+        holder = ctx.guild.get_member(record["user_id"])
+        if random.randint(1, 100) <= 50:
+            await ctx.warn(f"**{holder or record['user_id']}** is hogging the blunt!")
+            return
+
+        await self.bot.database.execute(
+            "UPDATE fun_blunt SET user_id = ? WHERE guild_id = ?",
+            (ctx.author.id, ctx.guild.id),
+        )
+        await ctx.approve(
+            f"You just stole the **blunt** from "
+            f"**{holder or record['user_id']}**!"
+        )
+
+    @blunt.command(name="hit", aliases=["smoke", "chief"])
+    @commands.cooldown(1, 5, commands.BucketType.member)
+    @in_guild
+    async def blunt_hit(self, ctx: ElinaContext) -> None:
+        """Hit the blunt."""
+        await ensure_schema(self.bot)
+        record = await self.bot.database.fetchone(
+            "SELECT user_id, hits, members FROM fun_blunt WHERE guild_id = ?",
+            (ctx.guild.id,),
+        )
+        if not record:
+            await ctx.warn(
+                f"There is no **blunt** to hit\n> Use "
+                f"`{ctx.clean_prefix}blunt light` to roll one up"
+            )
+            return
+
+        if record["user_id"] != ctx.author.id:
+            holder = ctx.guild.get_member(record["user_id"])
+            await ctx.warn(
+                f"You don't have the **blunt**!\n> Steal it from "
+                f"**{holder or record['user_id']}** first!"
+            )
+            return
+
+        members = json.loads(record["members"] or "[]")
+        if ctx.author.id not in members:
+            members.append(ctx.author.id)
+
+        hits = record["hits"] + 1
+        if hits >= 10 and random.randint(1, 100) <= 25:
+            await self.bot.database.execute(
+                "DELETE FROM fun_blunt WHERE guild_id = ?", (ctx.guild.id,)
+            )
+            await ctx.approve(
+                f"The **blunt** burned out after **{hits}** hits by "
+                f"**{len(members)}** members"
+            )
+            return
+
+        await self.bot.database.execute(
+            "UPDATE fun_blunt SET hits = ?, members = ? WHERE guild_id = ?",
+            (hits, json.dumps(members), ctx.guild.id),
+        )
+        await ctx.approve(
+            f"You just hit the blunt!\n> It has been hit **{hits}** times by "
+            f"**{len(members)}** members!"
+        )
+
+    # ----------------------------------------------------------- impersonate
+
+    @commands.command(name="impersonate", aliases=["mock"], usage="@member <content>")
+    @commands.has_permissions(manage_webhooks=True)
+    @commands.bot_has_permissions(manage_webhooks=True)
+    @in_guild
+    async def impersonate(
+        self, ctx: ElinaContext, member: rum.Member, *, content: str
+    ) -> None:
+        """Make a user say something."""
+        if member.id == self.bot.user.id:
+            await ctx.warn("You cannot **impersonate** me.")
+            return
+
+        await TouchableMember().check(ctx, member)
+        webhook = await ctx.channel.create_webhook(
+            name=member.display_name,
+            reason=f"{ctx.author} used impersonate",
+        )
+        try:
+            with suppress(rum.HTTPException, rum.Forbidden):
+                await ctx.message.delete()
+            await webhook.send(
+                content,
+                username=member.display_name,
+                avatar_url=member.display_avatar.url,
+            )
+        except rum.HTTPException as error:
+            await ctx.warn(f"An error occurred:\n{error}")
+        finally:
+            with suppress(rum.HTTPException):
+                await webhook.delete(reason=f"{ctx.author} used impersonate")
+
 
 class Games(commands.Cog):
     """Games to play with other members."""
@@ -1448,7 +1672,410 @@ class Family(commands.Cog):
         await ctx.show(card("\n".join(lines)))
 
 
+class Counting(commands.Cog):
+    """Count together in a channel."""
+
+    def __init__(self, bot: commands.Bot) -> None:
+        self.bot = bot
+
+    @commands.group(name="counting", invoke_without_command=True)
+    @in_guild
+    async def counting(self, ctx: ElinaContext) -> None:
+        """View current counting configuration"""
+        await ensure_schema(self.bot)
+        record = await self.bot.database.fetchone(
+            """
+            SELECT channel_id, current_count, high_score, safe_mode, allow_fails,
+                   success_emoji, fail_emoji
+            FROM fun_counting
+            WHERE guild_id = ?
+            """,
+            (ctx.guild.id,),
+        )
+        if record is None:
+            await ctx.warn("Counting is not set up in this server!")
+            return
+
+        channel = ctx.guild.get_channel(record["channel_id"])
+        await ctx.show(
+            card(
+                f"## Counting\n"
+                f"**Channel**: {channel.mention if channel else '`deleted`'}\n"
+                f"**Current**: {record['current_count']:,}\n"
+                f"**High Score**: {record['high_score']:,}\n"
+                f"**Safe Mode**: {'Enabled' if record['safe_mode'] else 'Disabled'}\n"
+                f"**Allow Fails**: {'Enabled' if record['allow_fails'] else 'Disabled'}\n"
+                f"**Success Emoji**: {record['success_emoji']}\n"
+                f"**Fail Emoji**: {record['fail_emoji']}"
+            )
+        )
+
+    @counting.command(name="setup", usage="#counting")
+    @commands.has_permissions(manage_guild=True)
+    @in_guild
+    async def counting_setup(
+        self, ctx: ElinaContext, channel: rum.TextChannel
+    ) -> None:
+        """Set up the counting channel"""
+        await ensure_schema(self.bot)
+        await self.bot.database.execute(
+            """
+            INSERT INTO fun_counting (guild_id, channel_id) VALUES (?, ?)
+            ON CONFLICT (guild_id) DO UPDATE SET channel_id = excluded.channel_id
+            """,
+            (ctx.guild.id, channel.id),
+        )
+        await ctx.approve(f"Set {channel.mention} as the counting channel")
+
+    @counting.command(name="remove")
+    @commands.has_permissions(manage_guild=True)
+    @in_guild
+    async def counting_remove(self, ctx: ElinaContext) -> None:
+        """Remove the counting channel"""
+        await ensure_schema(self.bot)
+        record = await self.bot.database.fetchone(
+            "SELECT channel_id FROM fun_counting WHERE guild_id = ?",
+            (ctx.guild.id,),
+        )
+        if record is None:
+            await ctx.warn("Counting is not set up in this server!")
+            return
+
+        await self.bot.database.execute(
+            "DELETE FROM fun_counting WHERE guild_id = ?", (ctx.guild.id,)
+        )
+        await ctx.approve("Removed counting configuration")
+
+    @counting.command(name="reset")
+    @commands.has_permissions(manage_guild=True)
+    @in_guild
+    async def counting_reset(self, ctx: ElinaContext) -> None:
+        """Reset the count to 0"""
+        await ensure_schema(self.bot)
+        record = await self.bot.database.fetchone(
+            "SELECT channel_id FROM fun_counting WHERE guild_id = ?",
+            (ctx.guild.id,),
+        )
+        if record is None:
+            await ctx.warn("Counting is not set up in this server!")
+            return
+
+        await self.bot.database.execute(
+            """
+            UPDATE fun_counting
+            SET current_count = 0, last_user_id = NULL
+            WHERE guild_id = ?
+            """,
+            (ctx.guild.id,),
+        )
+        await ctx.approve("Reset count to 0")
+
+    @counting.command(name="safemode", usage="true")
+    @commands.has_permissions(manage_guild=True)
+    @in_guild
+    async def counting_safemode(self, ctx: ElinaContext, enabled: bool) -> None:
+        """Toggle safe mode (only allows pure numbers)"""
+        await ensure_schema(self.bot)
+        await self.bot.database.execute(
+            "UPDATE fun_counting SET safe_mode = ? WHERE guild_id = ?",
+            (int(enabled), ctx.guild.id),
+        )
+        await ctx.approve(f"Safe mode {'enabled' if enabled else 'disabled'}")
+
+    @counting.command(name="allowfails", usage="true")
+    @commands.has_permissions(manage_guild=True)
+    @in_guild
+    async def counting_allowfails(self, ctx: ElinaContext, enabled: bool) -> None:
+        """Toggle whether counting can continue after wrong numbers"""
+        await ensure_schema(self.bot)
+        await self.bot.database.execute(
+            "UPDATE fun_counting SET allow_fails = ? WHERE guild_id = ?",
+            (int(enabled), ctx.guild.id),
+        )
+        await ctx.approve(
+            f"Allow fails {'enabled' if enabled else 'disabled'}"
+        )
+
+    @counting.command(name="highscore")
+    @in_guild
+    async def counting_highscore(self, ctx: ElinaContext) -> None:
+        """View the server's highest count"""
+        await ensure_schema(self.bot)
+        record = await self.bot.database.fetchone(
+            "SELECT high_score FROM fun_counting WHERE guild_id = ?",
+            (ctx.guild.id,),
+        )
+        if record is None or not record["high_score"]:
+            await ctx.warn("No high score recorded yet!")
+            return
+
+        await ctx.approve(f"Server high score: **{record['high_score']:,}**")
+
+    @counting.command(name="setemoji", usage="success 🎯")
+    @commands.has_permissions(manage_guild=True)
+    @in_guild
+    async def counting_setemoji(
+        self, ctx: ElinaContext, kind: str, emoji: str
+    ) -> None:
+        """Set custom reaction emojis for correct/wrong numbers"""
+        kind = kind.lower()
+        if kind not in ("success", "fail"):
+            await ctx.warn("Type must be either success or fail!")
+            return
+
+        if len(emoji) > 2 and not emoji.startswith("<"):
+            await ctx.warn("Please provide a valid emoji!")
+            return
+
+        column = "success_emoji" if kind == "success" else "fail_emoji"
+        await ensure_schema(self.bot)
+        await self.bot.database.execute(
+            f"UPDATE fun_counting SET {column} = ? WHERE guild_id = ?",
+            (emoji, ctx.guild.id),
+        )
+        await ctx.approve(f"Set {kind} emoji to {emoji}")
+
+    @staticmethod
+    async def _react(message: rum.Message, emoji: str) -> None:
+        with suppress(rum.HTTPException, rum.Forbidden):
+            await message.add_reaction(emoji)
+
+    @staticmethod
+    async def _delete(message: rum.Message) -> None:
+        with suppress(rum.HTTPException, rum.Forbidden):
+            await message.delete()
+
+    @commands.Cog.listener("on_message")
+    async def counting_message(self, message: rum.Message) -> None:
+        if message.guild is None or message.author.bot:
+            return
+
+        record = await self.bot.database.fetchone(
+            """
+            SELECT channel_id, current_count, high_score, safe_mode,
+                   allow_fails, last_user_id, success_emoji, fail_emoji
+            FROM fun_counting
+            WHERE guild_id = ?
+            """,
+            (message.guild.id,),
+        )
+        if record is None or message.channel.id != record["channel_id"]:
+            return
+
+        content = message.content.strip()
+        if record["safe_mode"]:
+            if not content.isdigit():
+                await self._delete(message)
+                return
+            number = int(content)
+        else:
+            try:
+                number = solve_expression(content)
+            except Exception:
+                await self._delete(message)
+                return
+
+        expected = record["current_count"] + 1
+
+        if message.author.id == record["last_user_id"]:
+            await self._react(message, record["fail_emoji"])
+            if not record["allow_fails"]:
+                await self.bot.database.execute(
+                    """
+                    UPDATE fun_counting
+                    SET current_count = 0, last_user_id = NULL
+                    WHERE guild_id = ?
+                    """,
+                    (message.guild.id,),
+                )
+                await message.reply(
+                    "You can't count twice in a row! Count reset to 0."
+                )
+            return
+
+        if number == expected:
+            await self._react(message, record["success_emoji"])
+            if number % 50 == 0:
+                await self._react(message, "💯")
+
+            high_score = max(number, record["high_score"])
+            await self.bot.database.execute(
+                """
+                UPDATE fun_counting
+                SET current_count = ?, high_score = ?, last_user_id = ?
+                WHERE guild_id = ?
+                """,
+                (number, high_score, message.author.id, message.guild.id),
+            )
+            if number > record["high_score"]:
+                await message.reply(f"🎉 New high score: {number:,}!")
+        else:
+            await self._react(message, record["fail_emoji"])
+            if not record["allow_fails"]:
+                await self.bot.database.execute(
+                    """
+                    UPDATE fun_counting
+                    SET current_count = 0, last_user_id = NULL
+                    WHERE guild_id = ?
+                    """,
+                    (message.guild.id,),
+                )
+                await message.reply(
+                    f"Wrong number! The next number should have been "
+                    f"{expected}. Count reset to 0."
+                )
+
+
+class Chat(commands.Cog):
+    """Uwuify or delete members' messages."""
+
+    def __init__(self, bot: commands.Bot) -> None:
+        self.bot = bot
+
+    async def _toggle(
+        self,
+        ctx: ElinaContext,
+        table: str,
+        label: str,
+        member: rum.Member,
+    ) -> None:
+        await ensure_schema(self.bot)
+        record = await self.bot.database.fetchone(
+            f"SELECT user_id FROM {table} WHERE guild_id = ? AND user_id = ?",
+            (ctx.guild.id, member.id),
+        )
+        if record is None:
+            await self.bot.database.execute(
+                f"INSERT INTO {table} (guild_id, user_id) VALUES (?, ?)",
+                (ctx.guild.id, member.id),
+            )
+            await ctx.approve(f"Added **{member}** to {label}!")
+            return
+
+        if not await ctx.yes_no(
+            f"Would you like to remove **{member}** from {label}?"
+        ):
+            return
+
+        await self.bot.database.execute(
+            f"DELETE FROM {table} WHERE guild_id = ? AND user_id = ?",
+            (ctx.guild.id, member.id),
+        )
+        await ctx.approve(f"Removed **{member}** from {label}!")
+
+    async def _reset(self, ctx: ElinaContext, table: str, label: str) -> None:
+        await ensure_schema(self.bot)
+        record = await self.bot.database.fetchone(
+            f"SELECT user_id FROM {table} WHERE guild_id = ? LIMIT 1",
+            (ctx.guild.id,),
+        )
+        if record is None:
+            await ctx.warn(f"There is no one in {label}!")
+            return
+
+        if not await ctx.yes_no(f"Would you like to remove everyone from {label}?"):
+            return
+
+        await self.bot.database.execute(
+            f"DELETE FROM {table} WHERE guild_id = ?", (ctx.guild.id,)
+        )
+        await ctx.approve(f"Removed everyone from {label}!")
+
+    @commands.group(name="shutup", invoke_without_command=True)
+    @commands.has_permissions(manage_messages=True)
+    @in_guild
+    async def shutup(self, ctx: ElinaContext, *, member: rum.Member) -> None:
+        """Automatically delete a person's messages.
+        Re-running this command will remove the shutup.
+        """
+        await self._toggle(ctx, "fun_shutup", "shutup", member)
+
+    @shutup.command(name="reset")
+    @commands.has_permissions(manage_guild=True)
+    @in_guild
+    async def shutup_reset(self, ctx: ElinaContext) -> None:
+        """Remove everyone from shutup."""
+        await self._reset(ctx, "fun_shutup", "shutup")
+
+    @commands.group(name="uwulock", invoke_without_command=True)
+    @commands.has_permissions(manage_messages=True)
+    @in_guild
+    async def uwulock(self, ctx: ElinaContext, *, member: rum.Member) -> None:
+        """Uwuify a person's messages.
+        Re-running this command will remove the uwulock.
+        """
+        await self._toggle(ctx, "fun_uwulock", "uwulock", member)
+
+    @uwulock.command(name="reset")
+    @commands.has_permissions(manage_guild=True)
+    @in_guild
+    async def uwulock_reset(self, ctx: ElinaContext) -> None:
+        """Remove everyone from uwulock."""
+        await self._reset(ctx, "fun_uwulock", "uwulock")
+
+    async def _webhook(self, channel: rum.abc.Messageable) -> rum.Webhook | None:
+        if not channel.permissions_for(channel.guild.me).manage_webhooks:
+            return None
+
+        try:
+            for webhook in await channel.webhooks():
+                if webhook.user == self.bot.user:
+                    return webhook
+            return await channel.create_webhook(name="elina")
+        except (rum.Forbidden, rum.HTTPException):
+            return None
+
+    async def _uwuify(self, message: rum.Message) -> None:
+        if not message.content.strip():
+            return
+
+        webhook = await self._webhook(message.channel)
+        if webhook is None:
+            return
+
+        options = {}
+        if isinstance(message.channel, rum.Thread):
+            options["thread"] = message.channel
+
+        try:
+            await webhook.send(
+                content=uwuify(message.content),
+                username=message.author.display_name,
+                avatar_url=message.author.display_avatar.url,
+                **options,
+            )
+        except rum.HTTPException:
+            return
+
+        with suppress(rum.HTTPException, rum.Forbidden):
+            await message.delete()
+
+    @commands.Cog.listener("on_message")
+    async def chat_listener(self, message: rum.Message) -> None:
+        if message.guild is None or message.author.bot:
+            return
+
+        shutup = await self.bot.database.fetchone(
+            "SELECT user_id FROM fun_shutup WHERE guild_id = ? AND user_id = ?",
+            (message.guild.id, message.author.id),
+        )
+        uwulock = await self.bot.database.fetchone(
+            "SELECT user_id FROM fun_uwulock WHERE guild_id = ? AND user_id = ?",
+            (message.guild.id, message.author.id),
+        )
+        if shutup is None and uwulock is None:
+            return
+
+        if uwulock is not None:
+            await self._uwuify(message)
+        if shutup is not None:
+            with suppress(rum.HTTPException, rum.Forbidden):
+                await message.delete()
+
+
 def setup(bot: commands.Bot) -> None:
     bot.add_cog(Fun(bot))
     bot.add_cog(Games(bot))
     bot.add_cog(Family(bot))
+    bot.add_cog(Counting(bot))
+    bot.add_cog(Chat(bot))
