@@ -228,3 +228,6 @@ src/data/*.db-shm
 src/data/*.db-wal
 
 !.env
+
+# Project Specific (to elina)
+src/data

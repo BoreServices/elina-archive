@@ -7,6 +7,7 @@ from rum.ext import commands
 
 from src.core.context import ElinaContext
 from src.core.database import Database
+from src.core.settings import Settings
 from src.core.ui.help import Help
 
 PYPROJECT_PATH = Path(__file__).resolve().parents[2] / "pyproject.toml"
@@ -23,7 +24,23 @@ class Elina(commands.Bot):
         intents: rum.Intents,
     ) -> None:
         super().__init__(command_prefix=prefix, intents=intents, help_command=None)
+        self.prefix = prefix
         self.database = Database(database_url, database_auth_token)
+        self.settings = Settings(self.database)
+
+    async def get_prefix(self, message: rum.Message) -> list[str]:
+        prefixes = [self.prefix]
+
+        if message.guild:
+            guild_prefix = await self.settings.guild_prefix(message.guild.id)
+            if guild_prefix:
+                prefixes.insert(0, guild_prefix)
+
+        user_prefix = await self.settings.user_prefix(message.author.id)
+        if user_prefix:
+            prefixes.insert(0, user_prefix)
+
+        return list(dict.fromkeys(prefixes))
 
     async def get_context(
         self, message: rum.Message, *, cls: type[ElinaContext] = ElinaContext

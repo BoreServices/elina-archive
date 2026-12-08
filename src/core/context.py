@@ -4,6 +4,7 @@ import rum
 from rum.ext import commands
 
 from src.core.ui.command_help import GroupHelpView, command_help_text
+from src.core.ui.confirm import ConfirmView
 from src.core.ui.embed import card
 from src.core.ui.paginator import Paginator
 
@@ -56,3 +57,14 @@ class ElinaContext(commands.Context):
             mention_author=False,
             allowed_mentions=rum.AllowedMentions.none(),
         )
+
+    async def yes_no(self, prompt: str) -> bool:
+        view = ConfirmView(self.author.id, prompt)
+        message = await self.reply(
+            view=view,
+            mention_author=False,
+            allowed_mentions=rum.AllowedMentions.none(),
+        )
+        await view.wait()
+        await message.delete()
+        return bool(view.value)
