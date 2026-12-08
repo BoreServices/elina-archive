@@ -549,6 +549,218 @@ class Configure(commands.Cog):
         """Remove the join DM."""
         await self._reset(ctx, "joindm")
 
+    # ----------------------------------------------------------- reaction roles
+
+    @commands.group(
+        name="reactionrole", aliases=["rr"], invoke_without_command=True
+    )
+    @commands.has_permissions(manage_roles=True)
+    @commands.guild_only()
+    async def reactionrole(self, ctx: ElinaContext) -> None:
+        """Configure self-assignable roles with reactions."""
+        await ctx.send_group_help(ctx.command)
+
+    @reactionrole.command(name="add")
+    @commands.has_permissions(manage_roles=True)
+    @commands.bot_has_permissions(manage_roles=True, add_reactions=True)
+    @commands.guild_only()
+    async def reactionrole_add(
+        self,
+        ctx: ElinaContext,
+        message: rum.Message,
+        emoji: rum.PartialEmoji,
+        role: GoodRole,
+    ) -> None:
+        """Bind a reaction on a message to a role."""
+
+        record = await self.bot.database.fetchone(
+            "SELECT role_id FROM reaction_role WHERE guild_id = ? AND message_id = ? AND emoji = ?",
+            (ctx.guild.id, message.id, str(emoji)),
+        )
+        if record is not None:
+            await ctx.warn("That reaction already assigns a role.")
+            return
+
+        await self.bot.database.execute(
+            "INSERT INTO reaction_role (guild_id, channel_id, message_id, emoji, role_id) VALUES (?, ?, ?, ?, ?)",
+            (ctx.guild.id, message.channel.id, message.id, str(emoji), role.id),
+        )
+
+        try:
+            await message.add_reaction(emoji)
+        except rum.HTTPException:
+            await self.bot.database.execute(
+                "DELETE FROM reaction_role WHERE guild_id = ? AND message_id = ? AND emoji = ?",
+                (ctx.guild.id, message.id, str(emoji)),
+            )
+            await ctx.warn("Failed to add the reaction to that message.")
+            return
+
+        await ctx.approve(
+            f"{emoji} on [this message]({message.jump_url}) now assigns {role.mention}."
+        )
+
+    @reactionrole.command(name="remove", aliases=["rm", "delete", "del"])
+    @commands.has_permissions(manage_roles=True)
+    @commands.guild_only()
+    async def reactionrole_remove(
+        self, ctx: ElinaContext, message: rum.Message, emoji: rum.PartialEmoji
+    ) -> None:
+        """Remove a reaction role binding."""
+
+        record = await self.bot.database.fetchone(
+            "SELECT role_id FROM reaction_role WHERE guild_id = ? AND message_id = ? AND emoji = ?",
+            (ctx.guild.id, message.id, str(emoji)),
+        )
+        if record is None:
+            await ctx.warn("No reaction role is bound to that reaction.")
+            return
+
+        await self.bot.database.execute(
+            "DELETE FROM reaction_role WHERE guild_id = ? AND message_id = ? AND emoji = ?",
+            (ctx.guild.id, message.id, str(emoji)),
+        )
+        with suppress(rum.HTTPException):
+            await message.remove_reaction(emoji, ctx.guild.me)
+
+        await ctx.approve(f"{emoji} no longer assigns a role.")
+
+    @reactionrole.command(name="removeall", aliases=["clearall"])
+    @commands.has_permissions(manage_roles=True)
+    @commands.guild_only()
+    async def reactionrole_removeall(
+        self, ctx: ElinaContext, message: rum.Message
+    ) -> None:
+        """Remove every reaction role binding from a message."""
+
+        records = await self.bot.database.fetchall(
+            "SELECT emoji FROM reaction_role WHERE guild_id = ? AND message_id = ?",
+            (ctx.guild.id, message.id),
+        )
+        if not records:
+            await ctx.warn("That message has no reaction roles.")
+            return
+
+        await self.bot.database.execute(
+            "DELETE FROM reaction_role WHERE guild_id = ? AND message_id = ?",
+            (ctx.guild.id, message.id),
+        )
+        with suppress(rum.HTTPException):
+            await message.clear_reactions()
+
+        await ctx.approve(
+            f"Removed {len(records)} reaction role bindings from [that message]({message.jump_url})."
+        )
+
+    @reactionrole.command(name="list", aliases=["ls"])
+    @commands.has_permissions(manage_roles=True)
+    @commands.guild_only()
+    async def reactionrole_list(self, ctx: ElinaContext) -> None:
+        """View every reaction role binding."""
+
+        records = await self.bot.database.fetchall(
+            "SELECT channel_id, message_id, emoji, role_id FROM reaction_role WHERE guild_id = ?",
+            (ctx.guild.id,),
+        )
+        if not records:
+            await ctx.warn("There are no reaction roles configured.")
+            return
+
+        entries = [
+            f"{record['emoji']} [message](https://discord.com/channels/"
+            f"{ctx.guild.id}/{record['channel_id']}/{record['message_id']}) "
+            f"- <@&{record['role_id']}>"
+            for record in records
+        ]
+        await ctx.paginate(
+            [
+                f"## Reaction Roles\n" + "\n".join(entries[index : index + 10])
+                for index in range(0, len(entries), 10)
+            ]
+        )
+
+    @reactionrole.command(name="clear")
+    @commands.has_permissions(manage_guild=True)
+    @commands.guild_only()
+    async def reactionrole_clear(self, ctx: ElinaContext) -> None:
+        """Remove every reaction role in the server."""
+
+        records = await self.bot.database.fetchall(
+            "SELECT message_id FROM reaction_role WHERE guild_id = ?",
+            (ctx.guild.id,),
+        )
+        if not records:
+            await ctx.warn("There are no reaction roles configured.")
+            return
+
+        if not await ctx.yes_no(
+            "Remove every reaction role in this server? The reactions themselves stay."
+        ):
+            return
+
+        await self.bot.database.execute(
+            "DELETE FROM reaction_role WHERE guild_id = ?", (ctx.guild.id,)
+        )
+        await ctx.approve(f"Cleared {len(records)} reaction role bindings.")
+
+    async def _toggle_reaction_role(
+        self,
+        guild: rum.Guild,
+        member: rum.Member,
+        message_id: int,
+        emoji: str,
+        *,
+        add: bool,
+    ) -> None:
+        record = await self.bot.database.fetchone(
+            "SELECT role_id FROM reaction_role WHERE guild_id = ? AND message_id = ? AND emoji = ?",
+            (guild.id, message_id, emoji),
+        )
+        if record is None:
+            return
+
+        role = guild.get_role(record["role_id"])
+        if role is None or role >= guild.me.top_role:
+            return
+
+        with suppress(rum.HTTPException, rum.Forbidden):
+            if add:
+                await member.add_roles(role, reason="Reaction role")
+            else:
+                await member.remove_roles(role, reason="Reaction role")
+
+    @commands.Cog.listener("on_raw_reaction_add")
+    async def reaction_role_add(self, payload: rum.RawReactionActionEvent) -> None:
+        if payload.guild_id is None or payload.user_id == self.bot.user.id:
+            return
+
+        guild = self.bot.get_guild(payload.guild_id)
+        member = payload.member or (
+            guild.get_member(payload.user_id) if guild else None
+        )
+        if guild is None or member is None or member.bot:
+            return
+
+        await self._toggle_reaction_role(
+            guild, member, payload.message_id, str(payload.emoji), add=True
+        )
+
+    @commands.Cog.listener("on_raw_reaction_remove")
+    async def reaction_role_remove(
+        self, payload: rum.RawReactionActionEvent
+    ) -> None:
+        if payload.guild_id is None or payload.user_id == self.bot.user.id:
+            return
+
+        guild = self.bot.get_guild(payload.guild_id)
+        member = guild.get_member(payload.user_id) if guild else None
+        if guild is None or member is None or member.bot:
+            return
+
+        await self._toggle_reaction_role(
+            guild, member, payload.message_id, str(payload.emoji), add=False
+        )
+
     # ------------------------------------------------------------------ listeners
 
     @commands.Cog.listener("on_member_join")

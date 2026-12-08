@@ -7,6 +7,7 @@ from typing import Any
 import libsql
 
 SCHEMA_PATH = Path(__file__).with_name("schema.sql")
+PLUGINS_PATH = SCHEMA_PATH.parent.parent / "plugins"
 
 
 class Database:
@@ -35,12 +36,12 @@ class Database:
         await self._apply_schema()
 
     async def _apply_schema(self) -> None:
-        if not SCHEMA_PATH.exists():
-            return
+        scripts = [SCHEMA_PATH] if SCHEMA_PATH.exists() else []
+        if PLUGINS_PATH.exists():
+            scripts.extend(sorted(PLUGINS_PATH.glob("*/schema.sql")))
 
-        await self._run(
-            self._connection.executescript, SCHEMA_PATH.read_text()
-        )
+        for script in scripts:
+            await self._run(self._connection.executescript, script.read_text())
 
     async def execute(self, query: str, parameters: Sequence[Any] = ()) -> None:
         await self._run(self._connection.execute, query, parameters)
