@@ -576,7 +576,7 @@ class Configure(commands.Cog):
         await self._dispatch(member.guild, "joindm", member)
 
     @commands.Cog.listener("on_member_join")
-    async def bot_join(self, member: rum.Member) -> None:
+    async def member_bot_join(self, member: rum.Member) -> None:
         if not member.bot:
             return
 
