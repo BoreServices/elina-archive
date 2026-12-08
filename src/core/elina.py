@@ -1,9 +1,15 @@
+import sys
 import tomllib
 from pathlib import Path
 
 import rum
+import rum.http
 from loguru import logger
 from rum.ext import commands
+
+# rum's star import shadows the rum.http submodule with the stdlib http module,
+# which breaks rum.ext.tasks loops.
+rum.http = sys.modules["rum.http"]
 
 from src.core.context import ElinaContext
 from src.core.database import Database
