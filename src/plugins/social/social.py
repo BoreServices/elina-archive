@@ -515,7 +515,7 @@ class Social(commands.Cog):
     # ---------------------------------------------------------------- pinterest
 
     @commands.group(
-        name="pinterest", aliases=["pin", "pint"], invoke_without_command=True
+        name="pinterest", aliases=["pint", "pintr"], invoke_without_command=True
     )
     @in_guild
     async def pinterest(self, ctx: ElinaContext) -> None:
