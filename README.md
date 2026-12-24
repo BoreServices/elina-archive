@@ -1,2 +1,2 @@
 # elina
-> bore elina was a codebase of bore (now expel) that was written from the ground up, it was used very shortly before being archived here in this repo
+> okayish attempt at making my own bot source instead of skidding lmao but i just ended up rewriting the [hollow source code](https://github.com/ExpelServices/sources/tree/main/hollowV1) in rust and modifying that instead
